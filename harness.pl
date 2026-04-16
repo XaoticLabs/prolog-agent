@@ -12,13 +12,6 @@ escape_newlines(In, Out) :-
     split_string(In, "\n", "", Parts),
     atomic_list_concat(Parts, '\\n', Out).
 
-absolute_file_name(Spec, AbsFile) :-
-    absolute_file_name(Spec, File, [access(read), file_errors(fail)]),
-    !,
-    AbsFile = File.
-absolute_file_name(Spec, AbsFile) :-
-    absolute_file_name(Spec, AbsFile, []).
-
 read_file_tool(Filename, file_result(AbsPath, Content)) :-
     absolute_file_name(Filename, AbsPath, [access(read)]),
     read_file_to_string(AbsPath, Content, []).
@@ -64,39 +57,6 @@ edit_file_tool(Filename, OldContent, NewContent, result(AbsPath, Action)) :-
         ),
         Action = edited
     ).
-
-
-call_glm(UserMessage, ResponseText) :-
-    api_key(Key),
-    zai_url(URL),
-
-    RequestBody = json{
-        model: "glm-5.1",
-        max_tokens: 1024,
-        messages: [
-            json{role: user, content: UserMessage}
-        ]
-    },
-
-    format(atom(AuthHeader), 'Bearer ~w', [Key]),
-
-    http_post(
-        URL,
-        json(RequestBody),
-        Response,
-        [
-            request_header('Authorization'=AuthHeader),
-            request_header('Content-Type'='application/json'),
-            json_object(term)  % parse as terms, not dicts
-        ]
-    ),
-
-    % Extract from json([...]) compound terms
-    Response = json(Fields),
-    member(choices=Choices, Fields),
-    Choices = [json(ChoiceFields)|_],
-    member(message=json(MsgFields), ChoiceFields),
-    member(content=ResponseText, MsgFields).
 
 tool(read_file,
     "Read a file and return its contents. Use when you need to inspect existing code or text.",
@@ -194,7 +154,7 @@ execute_llm_call(Conversation, ResponseText) :-
     member(message=json(MsgFields), ChoiceFields),
     member(content=ResponseText, MsgFields).
 
-  run_coding_agent_loop :-
+run_coding_agent_loop :-
     system_prompt(Prompt),
     writeln(Prompt),
     Conversation = [message(system, Prompt)],
@@ -213,10 +173,11 @@ user_loop(Conversation) :-
 agent_loop(Conversation, FinalConv) :-
     execute_llm_call(Conversation, Response),
     extract_tool_invocations(Response, Invocations),
+    append(Conversation, [message(assistant, Response)], ConvWithAssistant),
     (   Invocations = []
     ->  format("Assistant: ~w~n", [Response]),
-        append(Conversation, [message(assistant, Response)], FinalConv)
-    ;   handle_tool_calls(Invocations, Conversation, Conv1),
+        FinalConv = ConvWithAssistant
+    ;   handle_tool_calls(Invocations, ConvWithAssistant, Conv1),
         agent_loop(Conv1, FinalConv)
     ).
 
@@ -233,11 +194,11 @@ execute_tool(Name, Args, Result) :-
     (   Name = "read_file"
     ->  member(filename=Filename, Args),
         atom_string(Filename, FilenameStr),
-        read_file(FilenameStr, Result)
+        read_file_tool(FilenameStr, Result)
     ;   Name = "list_files"
     ->  (member(dirname=Path, Args) -> true ; member(path=Path, Args)),
         atom_string(Path, PathStr),
-        list_files(PathStr, Result)
+        list_files_tool(PathStr, Result)
     ;   Name = "edit_file"
     ->  member(filename=Filename, Args),
         atom_string(Filename, FilenameStr),
