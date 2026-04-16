@@ -56,7 +56,6 @@ You'll see the system prompt printed, followed by `You: `. Type a request (e.g. 
 ## Layout
 
 - `harness.pl` — the whole agent: HTTP client, tool definitions, tool-line parser, REPL loop
-- `config.pl` — local API-key setup (gitignored)`
 
 ## Caveats
 
